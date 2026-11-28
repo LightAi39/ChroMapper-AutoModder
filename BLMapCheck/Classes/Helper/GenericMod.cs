@@ -13,7 +13,8 @@ namespace BLMapCheck.Classes.Helper
     {
         static public readonly string NumberPattern = @"^\d+([.,])?(\d+)?";
         static public readonly string NumberPattern2 = @"\d+([.,])?(\d+)?";
-        static public readonly string SpecialCharPattern = @"^[^\w]+";
+        // Leading delimiters, a sign in front of a number after the delimiters is kept (beat - +1/4, beat: -1/8, beat => +1/4)
+        static public readonly string SpecialCharPattern = @"^[^\w]*?[^\w\s]\s*(?=[+-]\d)|^[^\w]+";
         private const float BeatTolerance = 0.002f;
 
         public static void Import(CheckContext ctx, string characteristic, string difficulty, int difficultyRank, List<string> mod)

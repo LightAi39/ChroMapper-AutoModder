@@ -1138,7 +1138,8 @@ namespace ChroMapper_LightModding.UI
             {
                 checkLabel.text = CheckSummary(snapshotHelper.CheckOtherDifficulties());
                 exportLabel.text = "";
-            }, 120, 25, 12, "Use this difficulty as the timing reference for the other difficulties. Swings, bombs, walls, arcs and chains within 1/4 beat of one in this difficulty are fixed, then their wall end or arc and chain tail is matched to it. Nothing is added or removed.");
+                plugin.CommentsUpdated.Invoke();
+            }, 120, 25, 12, "Use this difficulty as the timing reference for the difficulties of the same rank and below in every characteristic, and comment the results on them. Swings, bombs, walls, arcs and chains within 1/4 beat of one in this difficulty are fixed, then their wall end or arc and chain tail is matched to it. The ones with nothing that close are commented as not in this difficulty. With Notes only, only the swings are checked. Nothing is added or removed.");
 
             UIHelper.AddButton(_snapshotMenu.transform, "ExportSnapshot", "Export to clipboard", new Vector2(-80, -96), () =>
             {
@@ -1174,8 +1175,8 @@ namespace ChroMapper_LightModding.UI
 
         private static string CheckSummary(List<SnapshotHelper.DifficultyTimingCheck> checks)
         {
-            if (checks.Count == 0) return "No other difficulty";
-            string text = $"{checks.Count} difficulties, {checks.Sum(c => c.Changes.Count)} objects to fix";
+            if (checks.Count == 0) return "No difficulty to check";
+            string text = $"{checks.Count} difficulties, {checks.Sum(c => c.Changes.Count)} to fix, {checks.Sum(c => c.NotInReference.Count)} not in reference";
             int failed = checks.Count(c => c.Error != null);
             if (failed > 0) text += $", {failed} failed";
             return text;

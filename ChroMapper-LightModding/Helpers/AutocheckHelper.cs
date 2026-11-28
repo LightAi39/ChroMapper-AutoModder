@@ -613,7 +613,7 @@ namespace ChroMapper_LightModding.Helpers
         }
 
         // Keeps the list sorted by beat without sorting it again for every comment, auto check can add thousands of them
-        private static void AddSorted(List<Comment> comments, Comment comment)
+        internal static void AddSorted(List<Comment> comments, Comment comment)
         {
             int lo = 0, hi = comments.Count;
             while (lo < hi)

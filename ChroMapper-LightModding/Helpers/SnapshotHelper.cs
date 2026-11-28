@@ -2,6 +2,7 @@ using beatleader_parser.Timescale;
 using Beatmap.Base;
 using Beatmap.Enums;
 using Beatmap.Info;
+using ChroMapper_LightModding.Models;
 using Parser.Map.Difficulty.V3.Event;
 using System;
 using System.Collections.Generic;
@@ -36,14 +37,25 @@ namespace ChroMapper_LightModding.Helpers
             public float? NewBeat; // null when the object was removed
             public float? OriginalEndBeat;
             public float? NewEndBeat;
+            public bool FromSnapshot; // the same fix as the one done on the reference, otherwise the closest reference timing
+            public SnapshotObject Object; // the bomb, wall, arc or chain of the checked difficulty, null for swings
         }
 
         public class DifficultyTimingCheck
         {
             public string Name;
+            public string Characteristic;
+            public string Difficulty;
+            public int DifficultyRank;
             public List<TimingChange> Changes = new();
+            // Swing starts (Object null) and other objects with no reference timing close enough to be fixed
+            public List<(float Beat, SnapshotObject Object)> NotInReference = new();
+            public List<SnapshotObject> Objects = new(); // every object of the difficulty, to place the comments
             public string Error;
         }
+
+        // Marks the comments written by the check of the other difficulties
+        public const string CommentSource = "TimingSnapshot";
 
         // Objects that moved by more than this are a removal and an addition
         public const float MaxMoveBeats = 0.25f;
@@ -202,10 +214,10 @@ namespace ChroMapper_LightModding.Helpers
             return Math.Abs(a.EndBeat.Value - b.EndBeat.Value);
         }
 
-        // Uses the loaded difficulty as the reference timing for every other difficulty.
+        // Uses the loaded difficulty as the reference timing for the difficulties of the same rank and below, then comments the results on them.
         // For notes only the first note of a swing is compared, so a single note can match a slider or a window.
         // Bombs, walls, arcs and chains are compared to the reference objects of the same kind and color, their end included, unless only notes are compared.
-        // An object is only fixed when the reference has one within MaxMoveBeats, the rest is considered as mapped to something else in the song.
+        // An object is only fixed when the reference has one within MaxMoveBeats, the ones with nothing that close are listed as not in the reference.
         // Nothing is ever added or removed.
         public List<DifficultyTimingCheck> CheckOtherDifficulties()
         {
@@ -244,28 +256,42 @@ namespace ChroMapper_LightModding.Helpers
             foreach (var set in info.DifficultySets)
             {
                 if (set.Characteristic == "Lightshow") continue;
-                // Hardest difficulty first, like the export
-                foreach (var difficulty in set.Difficulties.OrderByDescending(d => d.DifficultyRank))
+                // Same rank and below, the same rank of the other characteristics included. Hardest difficulty first, like the export
+                var difficulties = set.Difficulties
+                    .Where(d => d.DifficultyRank <= currentInfo.DifficultyRank && !(set.Characteristic == currentInfo.Characteristic && d.Difficulty == currentInfo.Difficulty))
+                    .OrderByDescending(d => d.DifficultyRank);
+                foreach (var difficulty in difficulties)
                 {
-                    if (set.Characteristic == currentInfo.Characteristic && difficulty.Difficulty == currentInfo.Difficulty) continue;
-
-                    DifficultyTimingCheck check = new() { Name = $"{difficulty.Difficulty} {set.Characteristic}" };
+                    DifficultyTimingCheck check = new()
+                    {
+                        Name = $"{difficulty.Difficulty} {set.Characteristic}",
+                        Characteristic = set.Characteristic,
+                        Difficulty = difficulty.Difficulty,
+                        DifficultyRank = difficulty.DifficultyRank
+                    };
                     checks.Add(check);
                     try
                     {
                         BaseDifficulty map = BeatSaberSongUtils.GetMapFromInfoFiles(info, difficulty);
+                        check.Objects = ToSnapshotObjects(map.Notes, map.Obstacles, map.Arcs, map.Chains);
                         foreach (float beat in GetSwingStarts(map.Notes, CreateTimescale(map.BpmEvents)).Distinct())
                         {
-                            float? newBeat = FindReferenceBeat(beat, reference, moved);
-                            if (newBeat != null) check.Changes.Add(new() { Kind = SnapshotKind.Note, OriginalBeat = beat, NewBeat = newBeat });
+                            var (newBeat, fromSnapshot, onReference) = FindReferenceBeat(beat, reference, moved);
+                            if (newBeat != null) check.Changes.Add(new() { Kind = SnapshotKind.Note, OriginalBeat = beat, NewBeat = newBeat, FromSnapshot = fromSnapshot });
+                            else if (!onReference) check.NotInReference.Add((beat, null));
                         }
                         if (Plugin.checkerConfig.SnapshotNotesOnly) continue;
-                        foreach (var obj in ToSnapshotObjects(map.Notes, map.Obstacles, map.Arcs, map.Chains).Where(o => o.Kind != SnapshotKind.Note))
+                        foreach (var obj in check.Objects.Where(o => o.Kind != SnapshotKind.Note))
                         {
-                            if (!referenceObjects.TryGetValue((obj.Kind, obj.Color), out var references)) continue;
+                            if (!referenceObjects.TryGetValue((obj.Kind, obj.Color), out var references))
+                            {
+                                check.NotInReference.Add((obj.Beat, obj));
+                                continue;
+                            }
                             movedObjects.TryGetValue((obj.Kind, obj.Color), out var movedOfKind);
-                            var change = FindReferenceObject(obj, references, movedOfKind ?? new());
+                            var change = FindReferenceObject(obj, references, movedOfKind ?? new(), out bool notInReference);
                             if (change != null) check.Changes.Add(change);
+                            else if (notInReference) check.NotInReference.Add((obj.Beat, obj));
                         }
                     }
                     catch (Exception e)
@@ -277,11 +303,105 @@ namespace ChroMapper_LightModding.Helpers
             }
 
             OtherDifficultyChecks = checks;
+            CommentChecks(checks, $"{currentInfo.Difficulty} {currentInfo.Characteristic}");
             return checks;
         }
 
-        // Null when the beat is already on the reference timing, or when the reference has nothing close enough
-        private static float? FindReferenceBeat(float beat, List<float> reference, Dictionary<float, float> moved)
+        // Writes the results on each checked difficulty, replacing the comments of the previous check.
+        // Answered and suppressed comments are kept. Nothing is written without a review
+        private void CommentChecks(List<DifficultyTimingCheck> checks, string referenceName)
+        {
+            var review = plugin.currentMapsetReview;
+            if (review == null) return;
+
+            foreach (var check in checks.Where(c => c.Error == null))
+            {
+                var difficultyReview = review.DifficultyReviews.FirstOrDefault(r => r.DifficultyCharacteristic == check.Characteristic && r.Difficulty == check.Difficulty && r.DifficultyRank == check.DifficultyRank);
+                if (difficultyReview == null)
+                {
+                    difficultyReview = new() { DifficultyCharacteristic = check.Characteristic, Difficulty = check.Difficulty, DifficultyRank = check.DifficultyRank };
+                    review.DifficultyReviews.Add(difficultyReview);
+                    review.DifficultyReviews = review.DifficultyReviews.OrderByDescending(r => r.DifficultyRank).ToList();
+                }
+                var comments = difficultyReview.Comments.Where(c => c.Source != CommentSource || c.Response != "" || c.MarkAsSuppressed).ToList();
+
+                List<Comment> added = new();
+                void Add(float beat, List<SelectedObject> objects, CommentTypesEnum type, string message)
+                {
+                    if (objects.Count == 0) return;
+                    var existing = comments.FirstOrDefault(c => c.Source == CommentSource && c.Message == message && SameBeat(c.StartBeat, beat));
+                    // Stacked objects with the same result share a comment.
+                    // An answered or suppressed comment of a previous check is not written again
+                    if (existing != null)
+                    {
+                        if (added.Contains(existing)) existing.Objects.AddRange(objects);
+                        return;
+                    }
+                    Comment comment = new()
+                    {
+                        Id = Guid.NewGuid().ToString(),
+                        StartBeat = beat,
+                        Objects = objects,
+                        Type = type,
+                        Message = message,
+                        Source = CommentSource
+                    };
+                    added.Add(comment);
+                    AutocheckHelper.AddSorted(comments, comment);
+                }
+                // The notes of the swings starting at that beat, both hands
+                List<SelectedObject> NotesAt(float beat) => check.Objects
+                    .Where(o => o.Kind == SnapshotKind.Note && SameBeat(o.Beat, beat))
+                    .Select(ToSelectedObject).ToList();
+
+                foreach (var change in check.Changes)
+                {
+                    float beat = change.OriginalBeat.Value;
+                    string message = ChangeMessage(change);
+                    if (change.FromSnapshot) message += $", same fix as {referenceName}";
+                    else message += $", closest {referenceName} timing";
+                    var objects = change.Object == null ? NotesAt(beat) : new() { ToSelectedObject(change.Object) };
+                    Add(beat, objects, change.FromSnapshot ? CommentTypesEnum.Suggestion : CommentTypesEnum.Note, message);
+                }
+                foreach (var (beat, obj) in check.NotInReference)
+                {
+                    if (obj == null) Add(beat, NotesAt(beat), CommentTypesEnum.Note, $"Timing not in {referenceName}");
+                    else Add(beat, new() { ToSelectedObject(obj) }, CommentTypesEnum.Note, $"{obj.Kind} timing not in {referenceName}");
+                }
+
+                difficultyReview.Comments = comments;
+            }
+        }
+
+        // Move +1/12, Move arc tail +1/4, Move +1/12 and arc tail +1/4
+        private static string ChangeMessage(TimingChange change)
+        {
+            List<string> parts = new();
+            if (!SameBeat(change.OriginalBeat, change.NewBeat)) parts.Add(FormatMove(change.NewBeat.Value - change.OriginalBeat.Value));
+            if (!SameBeat(change.OriginalEndBeat, change.NewEndBeat))
+            {
+                string end = change.Kind == SnapshotKind.Wall ? "end" : "tail";
+                parts.Add($"{change.Kind.ToString().ToLower()} {end} {FormatMove(change.NewEndBeat.Value - change.OriginalEndBeat.Value)}");
+            }
+            return "Move " + string.Join(" and ", parts);
+        }
+
+        private static SelectedObject ToSelectedObject(SnapshotObject obj)
+        {
+            // The color comes from the editor objects, like the one the outlines compare with
+            var type = obj.Kind switch
+            {
+                SnapshotKind.Wall => ObjectType.Obstacle,
+                SnapshotKind.Arc => ObjectType.Arc,
+                SnapshotKind.Chain => ObjectType.Chain,
+                _ => ObjectType.Note
+            };
+            return new() { Beat = obj.Beat, PosX = obj.PosX, PosY = obj.PosY, Color = obj.Color, ObjectType = type };
+        }
+
+        // The beat to move to, null when the beat is already on the reference timing (OnReference), or when the reference has nothing close enough.
+        // FromSnapshot when it is the same fix as the one done on the reference
+        private static (float? Beat, bool FromSnapshot, bool OnReference) FindReferenceBeat(float beat, List<float> reference, Dictionary<float, float> moved)
         {
             int index = reference.BinarySearch(beat);
             if (index < 0) index = ~index;
@@ -291,21 +411,22 @@ namespace ChroMapper_LightModding.Helpers
             {
                 if (closest == null || Math.Abs(reference[i] - beat) < Math.Abs(closest.Value - beat)) closest = reference[i];
             }
-            if (closest != null && Math.Abs(closest.Value - beat) <= SameBeatTolerance) return null;
+            if (closest != null && Math.Abs(closest.Value - beat) <= SameBeatTolerance) return (null, false, true);
 
             var fix = moved.Where(m => Math.Abs(m.Key - beat) <= SameBeatTolerance).Select(m => (float?)m.Value).FirstOrDefault();
-            if (fix != null) return fix;
+            if (fix != null) return (fix, true, false);
 
-            if (closest != null && Math.Abs(closest.Value - beat) <= MaxMoveBeats + SameBeatTolerance) return closest;
-            return null;
+            if (closest != null && Math.Abs(closest.Value - beat) <= MaxMoveBeats + SameBeatTolerance) return (closest, false, false);
+            return (null, false, false);
         }
 
-        // Null when the object already matches the reference, or when the reference has nothing close enough.
+        // Null when the object already matches the reference, or when the reference has nothing close enough (notInReference).
         // The start follows the same rules as the swings, then the end follows the reference object at that start, however far it is.
-        private static TimingChange FindReferenceObject(SnapshotObject obj, List<SnapshotObject> references, Dictionary<float, float> moved)
+        private static TimingChange FindReferenceObject(SnapshotObject obj, List<SnapshotObject> references, Dictionary<float, float> moved, out bool notInReference)
         {
-            float? newBeat = FindReferenceBeat(obj.Beat, references.Select(r => r.Beat).ToList(), moved);
-            if (newBeat == null && !references.Any(r => SameBeat(r.Beat, obj.Beat))) return null;
+            var (newBeat, fromSnapshot, onReference) = FindReferenceBeat(obj.Beat, references.Select(r => r.Beat).ToList(), moved);
+            notInReference = newBeat == null && !onReference;
+            if (notInReference) return null;
             float start = newBeat ?? obj.Beat;
 
             float? newEndBeat = null;
@@ -328,7 +449,9 @@ namespace ChroMapper_LightModding.Helpers
                 OriginalBeat = obj.Beat,
                 NewBeat = start,
                 OriginalEndBeat = obj.EndBeat,
-                NewEndBeat = newEndBeat ?? obj.EndBeat
+                NewEndBeat = newEndBeat ?? obj.EndBeat,
+                FromSnapshot = fromSnapshot,
+                Object = obj
             };
         }
 
@@ -385,7 +508,6 @@ namespace ChroMapper_LightModding.Helpers
                 return;
             }
 
-            text.AppendLine("Original beat - New beat");
             // Objects on the same beat moved the same way (stacks, arcs and chains on a note) only need one line
             var lines = changes
                 .OrderBy(c => c.OriginalBeat ?? c.NewBeat)
@@ -395,11 +517,11 @@ namespace ChroMapper_LightModding.Helpers
                     string kind = c.Kind.ToString().ToLower();
                     if (c.NewBeat == null) return $"{FormatBeat(c.OriginalBeat.Value)} - Remove {kind}";
                     if (c.OriginalBeat == null) return $"{FormatBeat(c.NewBeat.Value)} - Add {kind}";
-                    string line = $"{FormatBeat(c.OriginalBeat.Value)} - Move to {FormatBeat(c.NewBeat.Value)}";
+                    string line = $"{FormatBeat(c.OriginalBeat.Value)} - {FormatMove(c.NewBeat.Value - c.OriginalBeat.Value)}";
                     if (!SameBeat(c.OriginalEndBeat, c.NewEndBeat))
                     {
                         string end = c.Kind == SnapshotKind.Wall ? "end" : "tail";
-                        line += $" ({kind} {end} {FormatBeat(c.OriginalEndBeat.Value)} - {FormatBeat(c.NewEndBeat.Value)})";
+                        line += $" ({kind} {end} {FormatBeat(c.OriginalEndBeat.Value)} - {FormatMove(c.NewEndBeat.Value - c.OriginalEndBeat.Value)})";
                     }
                     return line;
                 })
@@ -408,5 +530,22 @@ namespace ChroMapper_LightModding.Helpers
         }
 
         public static string FormatBeat(float beat) => Math.Round(beat, 3).ToString(CultureInfo.InvariantCulture);
+
+        // Common beat precisions, from the simplest. Odd ones like 1/21 are left out, they would be mistaken for a nearby 1/16 or 1/24 step
+        private static readonly int[] MoveDenominators = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 24, 32, 48, 64 };
+
+        // Signed move in beats as the simplest fraction (+1/4, -1/12), in beats when no precision matches
+        private static string FormatMove(float move)
+        {
+            string sign = move < 0 ? "-" : "+";
+            float distance = Math.Abs(move);
+            foreach (int denominator in MoveDenominators)
+            {
+                int numerator = (int)Math.Round(distance * denominator);
+                if (numerator == 0 || Math.Abs(distance - (float)numerator / denominator) > SameBeatTolerance) continue;
+                return denominator == 1 ? $"{sign}{numerator}" : $"{sign}{numerator}/{denominator}";
+            }
+            return sign + FormatBeat(distance);
+        }
     }
 }
