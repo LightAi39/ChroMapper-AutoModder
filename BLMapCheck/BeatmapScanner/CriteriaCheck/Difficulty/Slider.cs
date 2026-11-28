@@ -206,7 +206,7 @@ namespace BLMapCheck.BeatmapScanner.CriteriaCheck.Difficulty
                     else groups.Add(new() { point });
                 }
 
-                (double Worst, bool BothSides, BeatmapGridObject Object)? best = null;
+                (double Worst, bool BothSides, BeatmapGridObject Object, bool Curved)? best = null;
                 foreach (var order in Orders(groups))
                 {
                     var result = Evaluate(order);
@@ -216,7 +216,13 @@ namespace BLMapCheck.BeatmapScanner.CriteriaCheck.Difficulty
                 }
                 if (best == null) continue;
 
-                if (best.Value.Worst > MaxDeviation + 0.01)
+                if (best.Value.Curved)
+                {
+                    ctx.Results.CreateDiffResult("Multi-Note Swing", Severity.Error, "Slider", "Multi-note swings cannot deviate more than 45 degrees from their starting angle, the notes are 45 degrees apart so the swing has to curve past it to hit them at their cut angle",
+                        new() { new("Deviation", Math.Round(MaxDeviation).ToString()) }, new() { notes[0], best.Value.Object });
+                    criteria = CritResult.Fail;
+                }
+                else if (best.Value.Worst > MaxDeviation + 0.01)
                 {
                     ctx.Results.CreateDiffResult("Multi-Note Swing", Severity.Error, "Slider", "Multi-note swings cannot deviate more than 45 degrees from their starting angle",
                         new() { new("Deviation", Math.Round(best.Value.Worst).ToString()) }, new() { notes[0], best.Value.Object });
@@ -270,8 +276,8 @@ namespace BLMapCheck.BeatmapScanner.CriteriaCheck.Difficulty
         }
 
         // Passing orders first: no deviation over the maximum and only on one side, then the smallest deviation
-        private static double Score((double Worst, bool BothSides, BeatmapGridObject Object) result) =>
-            (result.Worst > MaxDeviation + 0.01 ? 1000 : 0) + (result.BothSides ? 500 : 0) + (result.Worst > MaxDeviation + 0.01 ? result.Worst : 0);
+        private static double Score((double Worst, bool BothSides, BeatmapGridObject Object, bool Curved) result) =>
+            (result.Worst > MaxDeviation + 0.01 || result.Curved ? 1000 : 0) + (result.BothSides ? 500 : 0) + (result.Worst > MaxDeviation + 0.01 ? result.Worst : 0);
 
         // Every order the swing can cut its points in: points on the same beat in any order, capped for big groups
         private static IEnumerable<List<PathPoint>> Orders(List<List<PathPoint>> groups)
@@ -304,15 +310,17 @@ namespace BLMapCheck.BeatmapScanner.CriteriaCheck.Difficulty
         }
 
         // Largest deviation from the starting angle (the cut angle of the first arrow, or the first direction travelled) of the cut
-        // angles and the directions travelled between points, and whether it deviates on both sides. Null if no angle is known
-        private static (double Worst, bool BothSides, BeatmapGridObject Object)? Evaluate(List<PathPoint> order)
+        // angles and the directions travelled between points, and whether it deviates on both sides. Null if no angle is known.
+        // Travelling at exactly the maximum deviation between two notes is only possible in a straight line, so when one of them is
+        // an arrow at another angle the swing has to curve past the maximum to hit it at its cut angle, it counts as over the maximum
+        private static (double Worst, bool BothSides, BeatmapGridObject Object, bool Curved)? Evaluate(List<PathPoint> order)
         {
-            var travel = new List<(double Angle, BeatmapGridObject Object)>();
+            var travel = new List<(double Angle, BeatmapGridObject Object, PathPoint From, PathPoint To)>();
             for (int i = 1; i < order.Count; i++)
             {
                 double dx = order[i].X - order[i - 1].X, dy = order[i].Y - order[i - 1].Y;
                 if (Math.Abs(dx) < 0.001 && Math.Abs(dy) < 0.001) continue;
-                travel.Add((Mod(ConvertRadiansToDegrees(Math.Atan2(dy, dx)), 360), order[i].Object));
+                travel.Add((Mod(ConvertRadiansToDegrees(Math.Atan2(dy, dx)), 360), order[i].Object, order[i - 1], order[i]));
             }
 
             var head = order.FirstOrDefault(p => p.Cut != null);
@@ -325,7 +333,18 @@ namespace BLMapCheck.BeatmapScanner.CriteriaCheck.Difficulty
                 .Concat(travel.Select(t => (Deviation: AngleDifference(start, t.Angle), t.Object))).ToList();
             var worst = deviations.OrderByDescending(d => Math.Abs(d.Deviation)).First();
             bool bothSides = deviations.Any(d => d.Deviation > Straight) && deviations.Any(d => d.Deviation < -Straight);
-            return (Math.Abs(worst.Deviation), bothSides, worst.Object);
+
+            if (Math.Abs(worst.Deviation) <= MaxDeviation + 0.01)
+            {
+                bool OtherAngle(PathPoint p, double deviation) => p.Cut != null && Math.Abs(AngleDifference(start, p.Cut.Value) - deviation) > 0.01;
+                foreach (var t in travel)
+                {
+                    var deviation = AngleDifference(start, t.Angle);
+                    if (Math.Abs(deviation) < MaxDeviation - 0.01) continue;
+                    if (OtherAngle(t.From, deviation) || OtherAngle(t.To, deviation)) return (Math.Abs(deviation), bothSides, t.Object, true);
+                }
+            }
+            return (Math.Abs(worst.Deviation), bothSides, worst.Object, false);
         }
 
         // Notes of each multi-note swing in the order they are cut, split where the Analyzer grouped notes too far apart to be a slider
