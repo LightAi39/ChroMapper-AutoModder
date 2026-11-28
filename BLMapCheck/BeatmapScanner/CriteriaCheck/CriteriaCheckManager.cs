@@ -180,6 +180,10 @@ namespace BLMapCheck.BeatmapScanner.CriteriaCheck
             if (Context.Config.DisplayAngleOffset) AngleOffset.Check(Context, notes);
             if (Context.Config.DisplayShrado) Shrado.Check(Context);
             if (Context.Config.ChainConsistency) ChainConsistency.Check(Context, chains);
+            if (Context.Config.ArcAttachment) ArcConsistency.CheckAttachment(Context, diff.Arcs, notes, bombs);
+            if (Context.Config.ArcDirection) ArcConsistency.CheckDirection(Context, diff.Arcs, notes);
+            if (Context.Config.ArcColor) ArcConsistency.CheckColor(Context, diff.Arcs, notes);
+            if (Context.Config.ArcNoteDirection) ArcConsistency.CheckNoteDirection(Context, diff.Arcs, notes);
 
             Context.Results.AddResult(WriteDifficultyStatistics(diffSet, BeatmapScannerData, swings));
 

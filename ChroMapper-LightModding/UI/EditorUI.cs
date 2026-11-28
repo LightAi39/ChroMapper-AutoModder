@@ -1317,6 +1317,28 @@ namespace ChroMapper_LightModding.UI
             {
                 Plugin.checkerConfig.DetectSongBpm = check;
             });
+
+            startPosX = 60;
+            startPosY = -35;
+            UIHelper.AddCheckbox(options.transform, "ArcAttachment", "Arc Attach", new Vector2(startPosX, startPosY), Plugin.checkerConfig.ArcAttachment, (check) =>
+            {
+                Plugin.checkerConfig.ArcAttachment = check;
+            });
+            startPosY -= 26;
+            UIHelper.AddCheckbox(options.transform, "ArcDirection", "Arc Direction", new Vector2(startPosX, startPosY), Plugin.checkerConfig.ArcDirection, (check) =>
+            {
+                Plugin.checkerConfig.ArcDirection = check;
+            });
+            startPosY -= 26;
+            UIHelper.AddCheckbox(options.transform, "ArcColor", "Arc Color", new Vector2(startPosX, startPosY), Plugin.checkerConfig.ArcColor, (check) =>
+            {
+                Plugin.checkerConfig.ArcColor = check;
+            });
+            startPosY -= 26;
+            UIHelper.AddCheckbox(options.transform, "ArcNoteDirection", "Arc Note Angle", new Vector2(startPosX, startPosY), Plugin.checkerConfig.ArcNoteDirection, (check) =>
+            {
+                Plugin.checkerConfig.ArcNoteDirection = check;
+            });
             #endregion
 
             #region Values

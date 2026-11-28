@@ -44,6 +44,10 @@
         public double SliderPrecision { get; set; } = 0.0625;
         public bool ChainConsistency { get; set; } = false;
         public double ChainPrecision { get; set; } = 16;
+        public bool ArcAttachment { get; set; } = true;
+        public bool ArcDirection { get; set; } = true;
+        public bool ArcColor { get; set; } = true;
+        public bool ArcNoteDirection { get; set; } = true;
         public bool DisplayAngleOffset { get; set; } = false;
         public bool AngleOffsetIgnore45 { get; set; } = false;
         public bool DetectModdedObjects { get; set; } = false;
