@@ -395,7 +395,7 @@ namespace ChroMapper_LightModding.Helpers
                     string kind = c.Kind.ToString().ToLower();
                     if (c.NewBeat == null) return $"{FormatBeat(c.OriginalBeat.Value)} - Remove {kind}";
                     if (c.OriginalBeat == null) return $"{FormatBeat(c.NewBeat.Value)} - Add {kind}";
-                    string line = $"{FormatBeat(c.OriginalBeat.Value)} - {FormatBeat(c.NewBeat.Value)}";
+                    string line = $"{FormatBeat(c.OriginalBeat.Value)} - Move to {FormatBeat(c.NewBeat.Value)}";
                     if (!SameBeat(c.OriginalEndBeat, c.NewEndBeat))
                     {
                         string end = c.Kind == SnapshotKind.Wall ? "end" : "tail";
