@@ -1157,6 +1157,11 @@ namespace ChroMapper_LightModding.UI
                 _criteriaMenu.SetActive(true);
                 _snapshotMenu.SetActive(false);
             }, 120);
+
+            UIHelper.AddCheckbox(_snapshotMenu.transform, "SnapshotNotesOnly", "Notes only", new Vector2(60, -122), Plugin.checkerConfig.SnapshotNotesOnly, (check) =>
+            {
+                Plugin.checkerConfig.SnapshotNotesOnly = check;
+            });
         }
 
         private static string CompareSummary(List<SnapshotHelper.TimingChange> changes)

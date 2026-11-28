@@ -84,8 +84,14 @@ namespace ChroMapper_LightModding.Helpers
 
         public List<TimingChange> CompareToSnapshot()
         {
-            Changes = Compare(Snapshot, GetCurrentObjects());
+            Changes = Compare(Filter(Snapshot), Filter(GetCurrentObjects()));
             return Changes;
+        }
+
+        // The whole difficulty is saved, the bombs, walls, arcs and chains are ignored when comparing with only notes
+        private static List<SnapshotObject> Filter(List<SnapshotObject> objects)
+        {
+            return Plugin.checkerConfig.SnapshotNotesOnly ? objects.Where(o => o.Kind == SnapshotKind.Note).ToList() : objects;
         }
 
         private List<SnapshotObject> GetCurrentObjects()
@@ -198,7 +204,7 @@ namespace ChroMapper_LightModding.Helpers
 
         // Uses the loaded difficulty as the reference timing for every other difficulty.
         // For notes only the first note of a swing is compared, so a single note can match a slider or a window.
-        // Bombs, walls, arcs and chains are compared to the reference objects of the same kind and color, their end included.
+        // Bombs, walls, arcs and chains are compared to the reference objects of the same kind and color, their end included, unless only notes are compared.
         // An object is only fixed when the reference has one within MaxMoveBeats, the rest is considered as mapped to something else in the song.
         // Nothing is ever added or removed.
         public List<DifficultyTimingCheck> CheckOtherDifficulties()
@@ -238,7 +244,8 @@ namespace ChroMapper_LightModding.Helpers
             foreach (var set in info.DifficultySets)
             {
                 if (set.Characteristic == "Lightshow") continue;
-                foreach (var difficulty in set.Difficulties)
+                // Hardest difficulty first, like the export
+                foreach (var difficulty in set.Difficulties.OrderByDescending(d => d.DifficultyRank))
                 {
                     if (set.Characteristic == currentInfo.Characteristic && difficulty.Difficulty == currentInfo.Difficulty) continue;
 
@@ -252,6 +259,7 @@ namespace ChroMapper_LightModding.Helpers
                             float? newBeat = FindReferenceBeat(beat, reference, moved);
                             if (newBeat != null) check.Changes.Add(new() { Kind = SnapshotKind.Note, OriginalBeat = beat, NewBeat = newBeat });
                         }
+                        if (Plugin.checkerConfig.SnapshotNotesOnly) continue;
                         foreach (var obj in ToSnapshotObjects(map.Notes, map.Obstacles, map.Arcs, map.Chains).Where(o => o.Kind != SnapshotKind.Note))
                         {
                             if (!referenceObjects.TryGetValue((obj.Kind, obj.Color), out var references)) continue;
