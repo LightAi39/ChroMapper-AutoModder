@@ -23,6 +23,8 @@ namespace BLMapCheck
         public Config Config { get; set; }
         // Folder of the loaded map, used for the files that aren't parsed (cover image)
         public string FolderPath { get; private set; }
+        // Why the last LoadMap or ReloadDifficulty failed, null if it succeeded
+        public Exception LoadError => parser.LastError;
 
         public BLMapChecker(Config config = null)
         {
@@ -90,7 +92,7 @@ namespace BLMapCheck
 
         private BeatmapV3 GetLoadedMap()
         {
-            return Map ?? throw new Exception("Map not loaded");
+            return Map ?? throw new Exception("Map not loaded", LoadError);
         }
 
         private CheckResults Run(Action<CriteriaCheckManager> check)

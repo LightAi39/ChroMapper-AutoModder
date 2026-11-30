@@ -35,6 +35,16 @@ namespace ChroMapper_LightModding.Helpers
             this.fileHelper = fileHelper;
         }
 
+        // Rereads a difficulty from disk, the previously loaded data is kept if it fails
+        private void ReloadDifficulty(string characteristic, string difficulty)
+        {
+            criteriaCheck.ReloadDifficulty(plugin.currentlyLoadedFolderPath, characteristic, difficulty);
+            if (criteriaCheck.LoadError != null)
+            {
+                UnityEngine.Debug.LogError($"AutoModder: could not reload {characteristic} {difficulty} at {plugin.currentlyLoadedFolderPath}\n{criteriaCheck.LoadError}");
+            }
+        }
+
         // this is temporary
         public (double stars, double pass, double tech, double acc, double ebpm, double pebpm, double sps, string handness, double duration) RunAutoCheck(bool isAutoCheckOnInfo, 
             bool isAutoCheckOnDiff, bool isForMapCheckStats, bool isTimingCheck, 
@@ -44,18 +54,23 @@ namespace ChroMapper_LightModding.Helpers
             criteriaCheck.Config = Plugin.checkerConfig;
 
             // So it doesn't reload the map on every button press
-            if(lastLoaded != plugin.currentlyLoadedFolderPath)
+            // A map that failed to load is retried on the next press
+            if(lastLoaded != plugin.currentlyLoadedFolderPath || criteriaCheck.Map == null)
             {
                 lastLoaded = plugin.currentlyLoadedFolderPath;
                 criteriaCheck.LoadMap(plugin.currentlyLoadedFolderPath);
                 detectedBpm = null;
+                if (criteriaCheck.Map == null)
+                {
+                    UnityEngine.Debug.LogError($"AutoModder: could not load the map at {plugin.currentlyLoadedFolderPath}\n{criteriaCheck.LoadError}");
+                }
             }
             CheckResults results; //= criteriaCheck.CheckAllCriteria();
 
             if (mod != null)
             {
                 // Only reload that specific diff
-                criteriaCheck.ReloadDifficulty(plugin.currentlyLoadedFolderPath, characteristic, difficulty);
+                ReloadDifficulty(characteristic, difficulty);
                 results = criteriaCheck.ImportMod(characteristic, difficulty, difficultyRank, mod);
                 fileHelper.CheckDifficultyReviewsExist();
                 RemovePastAutoCheckCommentsOnDiff(characteristic, difficultyRank, difficulty);
@@ -64,7 +79,7 @@ namespace ChroMapper_LightModding.Helpers
             else if (isTimingCheck)
             {
                 // Only reload that specific diff
-                criteriaCheck.ReloadDifficulty(plugin.currentlyLoadedFolderPath, characteristic, difficulty);
+                ReloadDifficulty(characteristic, difficulty);
                 results = criteriaCheck.CompareTimings(characteristic, difficulty, difficultyRank, targetChar, targetDiff);
                 fileHelper.CheckDifficultyReviewsExist();
                 RemovePastAutoCheckCommentsOnDiff(characteristic, difficultyRank, difficulty);
@@ -85,7 +100,7 @@ namespace ChroMapper_LightModding.Helpers
             else if (isAutoCheckOnDiff)
             {
                 // Only reload that specific diff
-                criteriaCheck.ReloadDifficulty(plugin.currentlyLoadedFolderPath, characteristic, difficulty);
+                ReloadDifficulty(characteristic, difficulty);
                 results = criteriaCheck.CheckSingleDifficulty(characteristic, difficulty, difficultyRank);
                 fileHelper.CheckDifficultyReviewsExist();
                 RemovePastAutoCheckCommentsOnDiff(characteristic, difficultyRank, difficulty);
