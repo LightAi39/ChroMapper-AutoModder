@@ -1011,10 +1011,11 @@ namespace ChroMapper_LightModding.UI
                 }
             });
 
-            UIHelper.AddTextInput(_modMenu.transform, "ModTextbox", "", new Vector2(-60, -107), "Paste mod here", (change) =>
+            var modTextbox = UIHelper.AddTextInput(_modMenu.transform, "ModTextbox", "", new Vector2(-60, -107), "Paste mod here", (change) =>
             {
                 currentLoadedMod = change;
             }, 500, 200);
+            UIHelper.AddVerticalScrollbar(modTextbox.InputField);
 
             UIHelper.AddButton(_modMenu.transform, "CloseSettingsMenu", "Close Menu", new Vector2(250, -44), () =>
             {

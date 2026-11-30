@@ -93,7 +93,7 @@ namespace ChroMapper_LightModding.UI
             textComponent.text = text;
         }
 
-        public static void AddTextInput(Transform parent, string title, string text, Vector2 pos, string value, UnityAction<string> onChange, float sizeX = 55, float sizeY = 20)
+        public static UITextInput AddTextInput(Transform parent, string title, string text, Vector2 pos, string value, UnityAction<string> onChange, float sizeX = 55, float sizeY = 20)
         {
             var entryLabel = new GameObject(title + " Label", typeof(TextMeshProUGUI));
             var rectTransform = ((RectTransform)entryLabel.transform);
@@ -117,6 +117,62 @@ namespace ChroMapper_LightModding.UI
             textInput.InputField.textComponent.fontSize = 10;
 
             textInput.InputField.onValueChanged.AddListener(onChange);
+            return textInput;
+        }
+
+        // Makes a text input multi-line with a vertical scrollbar on its right edge, for text taller than the box.
+        // The mouse wheel also scrolls it once the text overflows.
+        public static Scrollbar AddVerticalScrollbar(TMP_InputField inputField, float width = 10)
+        {
+            inputField.lineType = TMP_InputField.LineType.MultiLineNewline;
+            inputField.textComponent.enableWordWrapping = true;
+
+            var scrollbarObject = new GameObject("Scrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+            var scrollbarRect = (RectTransform)scrollbarObject.transform;
+            scrollbarRect.SetParent(inputField.transform, false);
+            scrollbarRect.anchorMin = new Vector2(1, 0);
+            scrollbarRect.anchorMax = new Vector2(1, 1);
+            scrollbarRect.pivot = new Vector2(1, 0.5f);
+            scrollbarRect.sizeDelta = new Vector2(width, 0);
+            scrollbarRect.anchoredPosition = Vector2.zero;
+
+            var background = scrollbarObject.GetComponent<Image>();
+            background.sprite = PersistentUI.Instance.Sprites.Background;
+            background.type = Image.Type.Sliced;
+            background.color = new Color(0.2f, 0.2f, 0.2f);
+
+            var slidingArea = new GameObject("Sliding Area", typeof(RectTransform));
+            var slidingRect = (RectTransform)slidingArea.transform;
+            slidingRect.SetParent(scrollbarRect, false);
+            slidingRect.anchorMin = Vector2.zero;
+            slidingRect.anchorMax = Vector2.one;
+            slidingRect.sizeDelta = Vector2.zero;
+
+            var handle = new GameObject("Handle", typeof(RectTransform), typeof(Image));
+            var handleRect = (RectTransform)handle.transform;
+            handleRect.SetParent(slidingRect, false);
+            handleRect.anchorMin = Vector2.zero;
+            handleRect.anchorMax = Vector2.one;
+            handleRect.sizeDelta = Vector2.zero;
+
+            var handleImage = handle.GetComponent<Image>();
+            handleImage.sprite = PersistentUI.Instance.Sprites.Background;
+            handleImage.type = Image.Type.Sliced;
+            handleImage.color = new Color(0.6f, 0.6f, 0.6f);
+
+            var scrollbar = scrollbarObject.GetComponent<Scrollbar>();
+            scrollbar.handleRect = handleRect;
+            scrollbar.targetGraphic = handleImage;
+            scrollbar.direction = Scrollbar.Direction.TopToBottom; // TMP uses 0 for the top of the text
+
+            // Keep the text from going under the scrollbar
+            if (inputField.textViewport != null)
+            {
+                inputField.textViewport.offsetMax -= new Vector2(width, 0);
+            }
+
+            inputField.verticalScrollbar = scrollbar;
+            return scrollbar;
         }
 
         public static Toggle AddCheckbox(Transform parent, string title, string text, Vector2 pos, bool value, UnityAction<bool> onClick)
