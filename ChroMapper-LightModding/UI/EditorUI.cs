@@ -1097,7 +1097,7 @@ namespace ChroMapper_LightModding.UI
             _snapshotMenu.transform.parent = parent;
             _snapshotMenu.SetActive(false);
 
-            UIHelper.AttachTransform(_snapshotMenu, 300, 140, 0.05f, 1.20f, 0, PauseMenuOffsetY, 0, 1);
+            UIHelper.AttachTransform(_snapshotMenu, 300, 166, 0.05f, 1.20f, 0, PauseMenuOffsetY, 0, 1);
 
             Image image = _snapshotMenu.AddComponent<Image>();
             image.sprite = PersistentUI.Instance.Sprites.Background;
@@ -1162,6 +1162,13 @@ namespace ChroMapper_LightModding.UI
             UIHelper.AddCheckbox(_snapshotMenu.transform, "SnapshotNotesOnly", "Notes only", new Vector2(60, -122), Plugin.checkerConfig.SnapshotNotesOnly, (check) =>
             {
                 Plugin.checkerConfig.SnapshotNotesOnly = check;
+            });
+
+            // Export lines as "10 - Move to 10.083 (+1/12)" instead of "10 - +1/12"
+            UIHelper.AddCheckbox(_snapshotMenu.transform, "SnapshotExportNewBeat", "Move to beat format", new Vector2(60, -148), Plugin.checkerConfig.SnapshotExportNewBeat, (check) =>
+            {
+                Plugin.checkerConfig.SnapshotExportNewBeat = check;
+                exportLabel.text = "";
             });
         }
 

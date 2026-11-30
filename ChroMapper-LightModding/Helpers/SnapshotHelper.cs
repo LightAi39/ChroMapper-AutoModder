@@ -517,11 +517,11 @@ namespace ChroMapper_LightModding.Helpers
                     string kind = c.Kind.ToString().ToLower();
                     if (c.NewBeat == null) return $"{FormatBeat(c.OriginalBeat.Value)} - Remove {kind}";
                     if (c.OriginalBeat == null) return $"{FormatBeat(c.NewBeat.Value)} - Add {kind}";
-                    string line = $"{FormatBeat(c.OriginalBeat.Value)} - {FormatMove(c.NewBeat.Value - c.OriginalBeat.Value)}";
+                    string line = $"{FormatBeat(c.OriginalBeat.Value)} - {FormatExportMove(c.OriginalBeat.Value, c.NewBeat.Value)}";
                     if (!SameBeat(c.OriginalEndBeat, c.NewEndBeat))
                     {
                         string end = c.Kind == SnapshotKind.Wall ? "end" : "tail";
-                        line += $" ({kind} {end} {FormatBeat(c.OriginalEndBeat.Value)} - {FormatMove(c.NewEndBeat.Value - c.OriginalEndBeat.Value)})";
+                        line += $" ({kind} {end} {FormatBeat(c.OriginalEndBeat.Value)} - {FormatExportMove(c.OriginalEndBeat.Value, c.NewEndBeat.Value)})";
                     }
                     return line;
                 })
@@ -530,6 +530,13 @@ namespace ChroMapper_LightModding.Helpers
         }
 
         public static string FormatBeat(float beat) => Math.Round(beat, 3).ToString(CultureInfo.InvariantCulture);
+
+        // +1/12, or Move to 10.083 (+1/12)
+        private static string FormatExportMove(float originalBeat, float newBeat)
+        {
+            string move = FormatMove(newBeat - originalBeat);
+            return Plugin.checkerConfig.SnapshotExportNewBeat ? $"Move to {FormatBeat(newBeat)} ({move})" : move;
+        }
 
         // Common beat precisions, from the simplest. Odd ones like 1/21 are left out, they would be mistaken for a nearby 1/16 or 1/24 step
         private static readonly int[] MoveDenominators = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 24, 32, 48, 64 };
